@@ -39,9 +39,8 @@ private slots:
 
     void onWrongCrypt();
 
-    void onEncryptPolygrammic();
-
-    void onDecryptPolygrammic();
+    void onEncrypt();
+    void onDecrypt();
 
     void onAbout();
     void onHelp();
@@ -78,7 +77,7 @@ private:
     void showWarning(const QString& message);
     void showInfo(const QString& message);
 
-    bool showKeyDialog(int& height, int& width);
+    void showKeyDialog();
     
     std::stack<QString> m_line_;
 
@@ -95,16 +94,6 @@ private:
     QAction* m_saveAsAction_;
     QAction* m_exitAction_;
 
-    QAction* m_encryptMonoalphabetAction_;
-    QAction* m_encryptHomophonicAction_;
-    QAction* m_encryptPolyalphabetAction_;
-    QAction* m_encryptPolygrammicAction_;
-
-    QAction* m_decryptMonoalphabetAction_;
-    QAction* m_decryptHomophonicAction_;
-    QAction* m_decryptPolyalphabetAction_;
-    QAction* m_decryptPolygrammicAction_;
-
     QAction* m_aboutAction_;
     QAction* m_helpAction_;
 
@@ -114,6 +103,9 @@ private:
     QMessageBox* wrong_key_;
     QMessageBox* help_;
 
+    int height_;
+    int width_;
+    bool is_encrypt_;
     bool is_opened_;
     QString filename_;
 };

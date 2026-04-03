@@ -28,6 +28,7 @@
 #include <qpushbutton.h>
 #include <qregularexpression.h>
 #include <qvalidator.h>
+#include <vector>
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
@@ -36,6 +37,9 @@ MainWindow::MainWindow(QWidget* parent)
     , is_opened_(false)
     , code_(nullptr)
     , key_dialog_(nullptr)
+    , is_encrypt_(false)
+    , height_(0)
+    , width_(0)
     , m_line_(std::stack<QString>()) {
 
     setupCentralWidget();
@@ -77,8 +81,8 @@ void MainWindow::initKeyDialog() {
     key_dialog_->setCancelButtonText("ESC");
 
     connect(key_dialog_, &QInputDialog::accepted, this, [&]() {
-        int height, width;
-        if (!showKeyDialog(height, width)) {
+        showKeyDialog();
+        if (!height_ && !width_) {
             key_dialog_->show();
             key_dialog_->setTextValue("");
             QMessageBox* wrong_message = new QMessageBox(this);
@@ -89,6 +93,30 @@ void MainWindow::initKeyDialog() {
             wrong_message->show();
             wrong_message->setIcon(QMessageBox::Critical);
             return;
+        } else {
+            if (m_line_.size() == 1) {
+                m_line_.push(line_edit_->toPlainText());
+            }
+
+            line_edit_->setReadOnly(true);
+
+            if (!code_) {
+                code_ = new Code();
+            }
+            code_->setScale(height_, width_);
+            code_->setKey();
+
+            QString result;
+            if (is_encrypt_) {
+                result = code_->encrypt(m_line_.top());
+            } else {
+                result = code_->decrypt(m_line_.top());
+            }
+
+            line_edit_->insertPlainText("\n" + result);
+            m_line_.push(result);
+
+            updateMenuState();
         }
     });
 }
@@ -111,42 +139,6 @@ void MainWindow::setupMenuBar() {
     m_exitAction_ = new QAction("Выход", this);
     connect(m_exitAction_, &QAction::triggered, this, &MainWindow::onExit);
 
-    // Encrypt method
-
-    m_encryptMonoalphabetAction_ = new QAction("Моноалфавитная", this);
-    m_encryptMonoalphabetAction_->setEnabled(true);
-    connect(m_encryptMonoalphabetAction_, &QAction::triggered, this, &MainWindow::onWrongCrypt);
-
-    m_encryptHomophonicAction_ = new QAction("Гомофоническая", this);
-    m_encryptHomophonicAction_->setEnabled(true);
-    connect(m_encryptHomophonicAction_, &QAction::triggered, this, &MainWindow::onWrongCrypt);
-
-    m_encryptPolyalphabetAction_ = new QAction("Полиалфавитная", this);
-    m_encryptPolyalphabetAction_->setEnabled(true);
-    connect(m_encryptPolyalphabetAction_, &QAction::triggered, this, &MainWindow::onWrongCrypt);
-
-    m_encryptPolygrammicAction_ = new QAction("Полиграммная", this);
-    m_encryptPolygrammicAction_->setEnabled(true);
-    connect(m_encryptPolygrammicAction_, &QAction::triggered, this, &MainWindow::onEncryptPolygrammic);
-
-    // Decrypt method
-
-    m_decryptMonoalphabetAction_ = new QAction("Моноалфавитная", this);
-    m_decryptMonoalphabetAction_->setEnabled(true);
-    connect(m_decryptMonoalphabetAction_, &QAction::triggered, this, &MainWindow::onWrongCrypt);
-
-    m_decryptHomophonicAction_ = new QAction("Гомофоническая", this);
-    m_decryptHomophonicAction_->setEnabled(true);
-    connect(m_decryptHomophonicAction_, &QAction::triggered, this, &MainWindow::onWrongCrypt);
-
-    m_decryptPolyalphabetAction_ = new QAction("Полиалфавитная", this);
-    m_decryptPolyalphabetAction_->setEnabled(true);
-    connect(m_decryptPolyalphabetAction_, &QAction::triggered, this, &MainWindow::onWrongCrypt);
-
-    m_decryptPolygrammicAction_ = new QAction("Полиграммная", this);
-    m_decryptPolygrammicAction_->setEnabled(true);
-    connect(m_decryptPolygrammicAction_, &QAction::triggered, this, &MainWindow::onDecryptPolygrammic);
-
     m_aboutAction_ = new QAction("О программе", this);
     connect(m_aboutAction_, &QAction::triggered, this, &MainWindow::onAbout);
 
@@ -165,18 +157,29 @@ void MainWindow::setupMenuBar() {
 
     m_encryptMenu_ = menuBar()->addMenu("Зашифровать");
     m_encryptMenu_->setEnabled(false);
-    m_encryptMenu_->addAction(m_encryptMonoalphabetAction_);
-    m_encryptMenu_->addAction(m_encryptHomophonicAction_);
-    m_encryptMenu_->addAction(m_encryptPolyalphabetAction_);
-    m_encryptMenu_->addAction(m_encryptPolygrammicAction_);
 
     m_decryptMenu_ = menuBar()->addMenu("Расшифровать");
     m_decryptMenu_->setEnabled(false);
-    m_decryptMenu_->addAction(m_decryptMonoalphabetAction_);
-    m_decryptMenu_->addAction(m_decryptHomophonicAction_);
-    m_decryptMenu_->addAction(m_decryptPolyalphabetAction_);
-    m_decryptMenu_->addAction(m_decryptPolygrammicAction_);
 
+    std::vector<QString> methods = {"Моноалфавитная", "Гомофоническая", "Полиалфавитная"};
+    for (const auto& cur_method : methods) {
+        QAction* action = new QAction(cur_method, this);
+        action->setEnabled(true);
+        connect(action, &QAction::triggered, this, &MainWindow::onWrongCrypt);
+        m_encryptMenu_->addAction(action);
+        m_decryptMenu_->addAction(action);
+    }
+
+    QAction* m_encrypt_action = new QAction("Полиграммная", this);
+    m_encrypt_action->setEnabled(true);
+    connect(m_encrypt_action, &QAction::triggered, this, &MainWindow::onEncrypt);
+    m_encryptMenu_->addAction(m_encrypt_action);
+    
+    QAction* m_decrypt_action = new QAction("Полиграммная", this);
+    m_decrypt_action->setEnabled(true);
+    connect(m_decrypt_action, &QAction::triggered, this, &MainWindow::onDecrypt);
+    m_decryptMenu_->addAction(m_decrypt_action);
+    
     m_helpMenu_ = menuBar()->addMenu("Справка");
     m_helpMenu_->addAction(m_aboutAction_);
     m_helpMenu_->addAction(m_helpAction_);
@@ -205,35 +208,38 @@ void MainWindow::showInfo(const QString& message) {
     QMessageBox::information(this, "Информация", message);
 }
 
-bool MainWindow::showKeyDialog(int& height, int& width) {
-    key_dialog_->show();
-
+void MainWindow::showKeyDialog() {
     QString key = key_dialog_->textValue();
-    if(!key.isEmpty()) {
+    
+    if (!key.isEmpty()) {
         if (key == "2 16") {
-            height = 2;
-            width = 16;
+            height_ = 2;
+            width_ = 16;
+            key_dialog_->setTextValue("");
             key_dialog_->hide();
-            return true;
+            return;
         } else if (key == "4 8") {
-            height = 4;
-            width = 8;
+            height_ = 4;
+            width_ = 8;
+            key_dialog_->setTextValue("");
             key_dialog_->hide();
-            return true;
+            return;
         } else if (key == "8 4") {
-            height = 8;
-            width = 4;
+            height_ = 8;
+            width_ = 4;
+            key_dialog_->setTextValue("");
             key_dialog_->hide();
-            return true;
+            return;
         }  else if (key == "16 2") {
-            height = 16;
-            width = 2;
+            height_ = 16;
+            width_ = 2;
+            key_dialog_->setTextValue("");
             key_dialog_->hide();
-            return true;
+            return;
         }
     }
-
-    return false;
+    height_ = 0;
+    width_ = 0;
 }
 
 void MainWindow::onCreateFile() {
@@ -361,55 +367,14 @@ void MainWindow::onWrongCrypt() {
     msgBox.exec();
 }
 
-void MainWindow::onEncryptPolygrammic() {
-    int height, width;
-    if (!showKeyDialog(height, width)) {
-        return;
-    }
-
-    if (m_line_.size() == 1) {
-        m_line_.push(line_edit_->toPlainText());
-    }
-
-    line_edit_->setReadOnly(true);
-
-    if (!code_) {
-        code_ = new Code();
-    }
-    code_->setScale(height, width);
-    code_->setKey();
-
-    QString encrypted = code_->encrypt(m_line_.top());
-    line_edit_->insertPlainText("\n" + encrypted);
-    m_line_.push(encrypted);
-
+void MainWindow::onEncrypt() {
     key_dialog_->show();
-
-    updateMenuState();
+    is_encrypt_ = true;
 }
 
-void MainWindow::onDecryptPolygrammic() {
-    int height, width;
-    if (!showKeyDialog(height, width)) {
-        return;
-    }
-
-    if (m_line_.size() == 1) {
-        m_line_.push(line_edit_->toPlainText());
-    }
-
-    line_edit_->setReadOnly(true);
-
-    if (!code_) {
-        code_ = new Code();
-    }
-    code_->setScale(height, width);
-    code_->setKey();
-
-    QString decrypted = code_->decrypt(m_line_.top());
-    line_edit_->insertPlainText("\n" + decrypted);
-    m_line_.push(decrypted);
-    updateMenuState();
+void MainWindow::onDecrypt() {
+    key_dialog_->show();
+    is_encrypt_ = false;
 }
 
 void MainWindow::onAbout() {
