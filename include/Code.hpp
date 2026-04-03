@@ -13,9 +13,6 @@ public:
     void setKey();
     void setScale(int height, int width);
 
-    void clearEncryptedStr();
-    void clearDecryptedStr();
-
     QString encrypt(const QString& str);
     QString decrypt(QString str);
 

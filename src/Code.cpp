@@ -5,7 +5,7 @@
 
 Code::Code(int height, int width) : height_(height), width_(width) { }
 
-Code::Code() {}
+Code::Code() : height_(0), width_(0) {}
 
 std::vector<std::vector<QChar>> Code::getKey() const {
     return key_;

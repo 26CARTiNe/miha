@@ -1,6 +1,6 @@
 #include "../include/MainWindow.hpp"
-#include "../include/Code.hpp"
 
+#include <QProcess>
 #include <QMenuBar>
 #include <QStatusBar>
 #include <QToolBar>
@@ -22,7 +22,9 @@
 #include <qabstractbutton.h>
 #include <qapplication.h>
 #include <qglobal.h>
+#include <qinputdialog.h>
 #include <qlineedit.h>
+#include <qmessagebox.h>
 #include <qpushbutton.h>
 #include <qregularexpression.h>
 #include <qvalidator.h>
@@ -30,10 +32,13 @@
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
     , mainLayout_(nullptr)
-     {
+    , line_edit_(nullptr)
+    , is_opened_(false)
+    , code_(nullptr)
+    , key_dialog_(nullptr)
+    , m_line_(std::stack<QString>()) {
 
-    is_opened_ = false;
-    setupCentralWidget(false);
+    setupCentralWidget();
     setupMenuBar();
 
     updateMenuState();
@@ -44,28 +49,48 @@ MainWindow::MainWindow(QWidget* parent)
 
 MainWindow::~MainWindow() {}
 
-void MainWindow::initValidator() {
-    QRegularExpression rx("[А-И|К-Я_]{0,30}");
-    regex_validator_ = new QRegularExpressionValidator(rx, this);
-}
-
-void MainWindow::setupCentralWidget(bool is_created) {
+void MainWindow::setupCentralWidget() {
     QWidget* centralWidget = new QWidget(this);
 
-    if (mainLayout_) {
-        delete mainLayout_;
-    }
-    mainLayout_ = new QVBoxLayout(centralWidget);
+    mainLayout_ = new QStackedLayout(centralWidget);
+    line_edit_ = new CustomTextEdit(centralWidget);
+    mainLayout_->addWidget(line_edit_);
 
-    initValidator();
+    initKeyDialog();
 
-    m_line_ = std::stack<QLineEdit*>();
-    initNewLine();
-    m_line_.top()->setVisible(is_created);
-    m_line_.top()->setValidator(regex_validator_);
+    line_edit_->setEnabled(false);
+    line_edit_->setVisible(true);
+    connect(line_edit_, &QTextEdit::textChanged, this, &MainWindow::onTextChanged);
+
     mainLayout_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
 
     setCentralWidget(centralWidget);
+}
+
+void MainWindow::initKeyDialog() {
+    key_dialog_ = new QInputDialog(this);
+    key_dialog_->setWindowFlag(Qt::WindowStaysOnTopHint);
+    key_dialog_->setWindowTitle("Ключ");
+    key_dialog_->setLabelText("");
+    key_dialog_->setInputMode(QInputDialog::TextInput);
+    key_dialog_->setOkButtonText("OK");
+    key_dialog_->setCancelButtonText("ESC");
+
+    connect(key_dialog_, &QInputDialog::accepted, this, [&]() {
+        int height, width;
+        if (!showKeyDialog(height, width)) {
+            key_dialog_->show();
+            key_dialog_->setTextValue("");
+            QMessageBox* wrong_message = new QMessageBox(this);
+            wrong_message->setModal(true);
+            wrong_message->setAttribute(Qt::WA_DeleteOnClose);
+            wrong_message->setWindowTitle("");
+            wrong_message->setInformativeText("Значение ключа неправильное");
+            wrong_message->show();
+            wrong_message->setIcon(QMessageBox::Critical);
+            return;
+        }
+    });
 }
 
 void MainWindow::setupMenuBar() {
@@ -80,7 +105,7 @@ void MainWindow::setupMenuBar() {
     connect(m_saveAction_, &QAction::triggered, this, &MainWindow::onSaveFile);
 
     m_saveAsAction_ = new QAction("Сохранить как", this);
-    m_saveAsAction_->setEnabled(false);
+    m_saveAsAction_->setEnabled(true);
     connect(m_saveAsAction_, &QAction::triggered, this, &MainWindow::onSaveAsFile);
 
     m_exitAction_ = new QAction("Выход", this);
@@ -157,16 +182,15 @@ void MainWindow::setupMenuBar() {
     m_helpMenu_->addAction(m_helpAction_);
 
     m_exitAction_ = menuBar()->addAction(QObject::tr("Выход"));
-    connect(m_exitAction_, &QAction::triggered, this, &QApplication::quit);
+    connect(m_exitAction_, &QAction::triggered, this, &MainWindow::onExit);
 }
 
 void MainWindow::updateMenuState() {
-    bool hasText = !m_line_.top()->text().isEmpty();
+    bool hasText = !line_edit_->toPlainText().isEmpty();
     m_encryptMenu_->setEnabled(hasText);
     m_decryptMenu_->setEnabled(hasText);
-    m_helpAction_->setEnabled(hasText);
-    m_saveAction_->setEnabled(is_opened_ && hasText);
-    m_saveAsAction_->setEnabled(hasText);
+    m_saveAction_->setEnabled(is_opened_);
+    m_helpAction_->setEnabled(!line_edit_->toPlainText().isEmpty());
 }
 
 void MainWindow::showError(const QString& message) {
@@ -182,66 +206,57 @@ void MainWindow::showInfo(const QString& message) {
 }
 
 bool MainWindow::showKeyDialog(int& height, int& width) {
-    QDialog dialog(this);
-    dialog.setWindowTitle("Ключ");
-    dialog.setModal(true);
-    dialog.setWindowFlags(dialog.windowFlags() & ~Qt::WindowContextHelpButtonHint);
-    QVBoxLayout* layout = new QVBoxLayout(&dialog);
+    key_dialog_->show();
 
-    QComboBox* sizeCombo = new QComboBox();
-    sizeCombo->addItem("2 x 16");
-    sizeCombo->addItem("4 x 8");
-    sizeCombo->addItem("8 x 4");
-    sizeCombo->addItem("16 x 2");
-    sizeCombo->setCurrentIndex(1);
-    layout->addWidget(sizeCombo);
-
-    QDialogButtonBox* buttonBox = new QDialogButtonBox(
-        QDialogButtonBox::Ok | QDialogButtonBox::Close);
-
-    buttonBox->button(QDialogButtonBox::Ok)->setText("OK");
-    buttonBox->button(QDialogButtonBox::Close)->setText("ESC");
-
-    layout->addWidget(buttonBox);
-
-    connect(buttonBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-
-    if (dialog.exec() == QDialog::Accepted) {
-        QString key = sizeCombo->currentText();
-        if (key.startsWith("2")) {
-            height = 2; width = 16;
-        } else if (key.startsWith("4")) {
-            height = 4; width = 8;
-        } else if (key.startsWith("8")) {
-            height = 8; width = 4;
-        } else {
-            height = 16; width = 2;
+    QString key = key_dialog_->textValue();
+    if(!key.isEmpty()) {
+        if (key == "2 16") {
+            height = 2;
+            width = 16;
+            key_dialog_->hide();
+            return true;
+        } else if (key == "4 8") {
+            height = 4;
+            width = 8;
+            key_dialog_->hide();
+            return true;
+        } else if (key == "8 4") {
+            height = 8;
+            width = 4;
+            key_dialog_->hide();
+            return true;
+        }  else if (key == "16 2") {
+            height = 16;
+            width = 2;
+            key_dialog_->hide();
+            return true;
         }
-        return true;
     }
 
     return false;
 }
 
-void MainWindow::initNewLine() {
-    QLineEdit* new_str = new QLineEdit();
-    connect(new_str, &QLineEdit::textChanged, this, &MainWindow::onTextChanged);
-    mainLayout_->addWidget(new_str);
-    m_line_.push(new_str);
-}
-
 void MainWindow::onCreateFile() {
     if (code_) {
         delete code_;
+        code_ = nullptr;
     }
     code_ = new Code;
-    m_line_.top()->setFocus();
+
+    while (!m_line_.empty()) {
+        m_line_.pop();
+    }
+    line_edit_->clear();
+
+    m_line_.push("");
+    line_edit_->insertPlainText(m_line_.top());
 
     is_opened_ = false;
+    line_edit_->setEnabled(true);
+    line_edit_->setReadOnly(false);
+    line_edit_->setFocus();
 
     updateMenuState();
-    setupCentralWidget(true);
 }
 
 void MainWindow::onOpenFile() {
@@ -253,25 +268,27 @@ void MainWindow::onOpenFile() {
     if (!filename_.isEmpty()) {
         if (code_) {
             delete code_;
+            code_ = nullptr;
         }
+
         code_ = new Code;
 
         if (!m_line_.empty()) {
             while (!m_line_.empty()) {
-                delete m_line_.top();
                 m_line_.pop();
             }
-            initNewLine();
+            line_edit_->clear();
         }
-        m_line_.top()->setVisible(true);
 
         QFile file(filename_);
         if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
             QTextStream in(&file);
             in.setCodec("UTF-8");
             QString content = in.readAll().trimmed();
-            m_line_.top()->setText(content);
-
+            m_line_.push(content);
+            line_edit_->insertPlainText(m_line_.top());
+            line_edit_->setEnabled(true);
+            line_edit_->setReadOnly(false);
             file.close();
             is_opened_ = true;
 
@@ -287,7 +304,13 @@ void MainWindow::onSaveFile() {
     if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
         QTextStream out(&file);
         out.setCodec("UTF-8");
-        out << m_line_.top()->text();
+        if (m_line_.empty()) {
+            out << "";
+        } else if (!line_edit_->isReadOnly()) {
+            out << line_edit_->toPlainText();
+        } else {
+            out << m_line_.top();
+        }
         file.close();
     } else {
         showError("Не удалось сохранить файл");
@@ -305,8 +328,16 @@ void MainWindow::onSaveAsFile() {
         if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
             QTextStream out(&file);
             out.setCodec("UTF-8");
-            out << m_line_.top()->text();
+            if (m_line_.empty()) {
+                out << "";
+            } else if (!line_edit_->isReadOnly()) {
+                out << line_edit_->toPlainText();
+            } else {
+                out << m_line_.top();
+            }
             file.close();
+            filename_ = filename;
+            updateMenuState();
         } else {
             showError("Не удалось сохранить файл");
         }
@@ -336,15 +367,23 @@ void MainWindow::onEncryptPolygrammic() {
         return;
     }
 
-    m_line_.top()->setReadOnly(true);
+    if (m_line_.size() == 1) {
+        m_line_.push(line_edit_->toPlainText());
+    }
+
+    line_edit_->setReadOnly(true);
+
+    if (!code_) {
+        code_ = new Code();
+    }
     code_->setScale(height, width);
     code_->setKey();
 
-    QString encrypted = code_->encrypt(m_line_.top()->text());
-    initNewLine();
-    m_line_.top()->setText(encrypted);
-    m_line_.top()->setVisible(true);
-    m_line_.top()->setReadOnly(true);
+    QString encrypted = code_->encrypt(m_line_.top());
+    line_edit_->insertPlainText("\n" + encrypted);
+    m_line_.push(encrypted);
+
+    key_dialog_->show();
 
     updateMenuState();
 }
@@ -355,48 +394,34 @@ void MainWindow::onDecryptPolygrammic() {
         return;
     }
 
-    m_line_.top()->setModified(false);
+    if (m_line_.size() == 1) {
+        m_line_.push(line_edit_->toPlainText());
+    }
+
+    line_edit_->setReadOnly(true);
+
+    if (!code_) {
+        code_ = new Code();
+    }
     code_->setScale(height, width);
     code_->setKey();
 
-    QString decrypted = code_->decrypt(m_line_.top()->text());
-    initNewLine();
-    m_line_.top()->setText(decrypted);
-    m_line_.top()->setVisible(true);
-    m_line_.top()->setReadOnly(true);
+    QString decrypted = code_->decrypt(m_line_.top());
+    line_edit_->insertPlainText("\n" + decrypted);
+    m_line_.push(decrypted);
+    updateMenuState();
 }
 
 void MainWindow::onAbout() {
-    QMessageBox::about(this, "О программе",
-                       "<h2>Шифрование методами подстановки</h2>"
-                       "<p>Криптографические преобразования на основе подстановочных шифров методом полиграммной замены</p>"
-                       "<p><b>Автор:</b> Запольских Илья</p>");
+    showInfo("<p>Шифрование методами подстановки</p>"
+            "<p>Программа предназначена для шифрования методом полиграммной замены</p>"
+            "<p>Запольских Илья ИПБ-23</p>");
 }
 
 void MainWindow::onHelp() {
-    showInfo(
-        "<h3>Шифр Плейфера</h3>"
-        "<p>Шифр Плейфера - это шифр полиграммной замены, основанный на прямоугольной таблице символов алфавита. Открытый текст разбивается на пары символов (биграммы).</p>"
-        "<p>Правила шифрования:</p>"
-        "<ol>"
-        "<li>Если буквы биграммы находятся в одной строке - они заменяются символами справа (последний заменяется первым в строке).</li>"
-        "<li>Если буквы находятся в одном столбце - они заменяются символами ниже (нижний заменяется первым в столбце).</li>"
-        "<li>Если буквы находятся в разных строках и столбцах - они заменяются символами, образующими прямоугольник (берутся символы из той же строки, но из столбца другой буквы).</li>"
-        "</ol>"
-        "<p>Дополнительные правила:</p>"
-        "<ul>"
-        "<li>Если в биграмме встречаются одинаковые буквы, между ними вставляется символ «_».</li>"
-        "<li>Если последняя буква текста остаётся без пары, к нему добавляется символ «_».</li>"
-        "</ul>"
-        "<p>Ключ шифра - размеры таблицы символов.</p>"
-        "<p>Для алфавита из 32 букв возможны размеры: 2x16, 4x8, 8x4, 16x2.</p>"
-        "<p>Расшифрование выполняется по тем же правилам, но:</p>"
-        "<ul>"
-        "<li>в строке - символы берутся слева,</li>"
-        "<li>в столбце - символы берутся выше.</li>"
-        "</ul>");
+    QProcess::startDetached("notepad help_polygramm.txt");
 }
 
-void MainWindow::onTextChanged(const QString& text) {
+void MainWindow::onTextChanged() {
     updateMenuState();
 }

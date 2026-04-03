@@ -1,12 +1,20 @@
 #pragma once
 
 #include "../include/Code.hpp"
+#include <QLabel>
+#include <QPushButton>
+#include <QInputDialog>
+#include <QKeyEvent>
 #include <QMainWindow>
+#include <QTextEdit>
+#include <QStackedLayout>
 #include <qboxlayout.h>
+#include <qmessagebox.h>
 #include <qvalidator.h>
 #include <stack>
 
-class QLineEdit;
+class QStackedLayout;
+class QTextEdit;
 class QTableWidget;
 class QMenu;
 class QAction;
@@ -38,14 +46,32 @@ private slots:
     void onAbout();
     void onHelp();
 
-    void onTextChanged(const QString& text);
+    void onTextChanged();
 
 private:
+    class CustomTextEdit : public QTextEdit {
+    public:
+        CustomTextEdit(QWidget* parent) : QTextEdit(parent) {}
+    protected:
+        void keyPressEvent(QKeyEvent* event) override {
+            if (event->key() == Qt::Key_Backspace) {
+                QTextEdit::keyPressEvent(event);
+                return;
+            }
+            if (event->text().contains(QRegExp("[^А-ИК-Я_\b]")) || toPlainText().size() >= 30) {
+                return;
+            }
+
+            QTextEdit::keyPressEvent(event);
+        }
+    };
+
+
     Code* code_ = nullptr;
 
-    void initValidator();
+    void setupCentralWidget();
+    void initKeyDialog();
     void setupMenuBar();
-    void setupCentralWidget(bool is_created);
     void updateMenuState();
 
     void showError(const QString& message);
@@ -53,10 +79,10 @@ private:
     void showInfo(const QString& message);
 
     bool showKeyDialog(int& height, int& width);
+    
+    std::stack<QString> m_line_;
 
-    void initNewLine();
-
-    std::stack<QLineEdit*> m_line_;
+    CustomTextEdit* line_edit_;
 
     QMenu* m_fileMenu_;
     QMenu* m_encryptMenu_;
@@ -82,9 +108,11 @@ private:
     QAction* m_aboutAction_;
     QAction* m_helpAction_;
 
-    QVBoxLayout* mainLayout_;
+    QStackedLayout* mainLayout_;
 
-    QValidator* regex_validator_;
+    QInputDialog* key_dialog_;
+    QMessageBox* wrong_key_;
+    QMessageBox* help_;
 
     bool is_opened_;
     QString filename_;
